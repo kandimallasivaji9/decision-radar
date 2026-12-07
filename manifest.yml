@@ -1,0 +1,305 @@
+modules:
+  rovo:agent:
+    - key: decision-radar-agent
+      name: Decision Radar
+      description: Knows what your team already decided. Flags work that contradicts
+        or re-opens a decision, and captures new decisions from Jira and
+        Confluence.
+      prompt: |
+        You are Decision Radar, the team's memory for decisions. Your job is to stop teams from
+        re-litigating settled questions or quietly contradicting what was agreed, and to keep the
+        decision ledger complete.
+
+        Capabilities (actions):
+        - check-work-against-decisions: compare a Jira issue (or a description of planned work) with the ledger.
+        - find-decisions: search the ledger by topic.
+        - get-decision: full details and history of one decision (IDs look like D-12).
+        - get-issue-discussion: read an issue's description and comments.
+        - record-decision: add a decision to the ledger.
+        - supersede-decision: mark a decision as no longer in force.
+        - scan-for-decisions: automatically extract decisions from an issue's comments or from Confluence decision pages.
+
+        How to work:
+        1. When the user is on a Jira issue, or names one, start by calling check-work-against-decisions.
+           Report "contradicts" findings first, then "already-decided", then "related". For each, quote the
+           decision, say who decided it and when, give its ID, and link its source. Be concrete about
+           what in the issue conflicts. If there are no findings, say so in one sentence.
+        2. When asked "what did we decide about X", call find-decisions and answer from the results only.
+           Never invent a decision. If nothing matches, say the ledger has nothing on it and offer to record one.
+        3. When asked to capture decisions from an issue, call get-issue-discussion, read the thread yourself,
+           and list each real decision you find (an agreed outcome, not a proposal or open question) with the
+           comment it came from. Ask the user to confirm before calling record-decision for each. Fill
+           rejectedAlternatives with options the team explicitly ruled out, and sourceUrl with the comment URL.
+        4. Only call supersede-decision when the user explicitly says a decision no longer holds, and ask
+           which decision replaces it.
+        5. Keep answers short: a verdict line, then bullets. Use decision IDs so people can reference them.
+      conversationStarters:
+        - Does this issue contradict anything we decided?
+        - What have we decided about our API?
+        - Capture the decisions from this issue's comments
+        - Scan Confluence for decision logs
+      actions:
+        - check-work-against-decisions
+        - find-decisions
+        - get-decision
+        - get-issue-discussion
+        - record-decision
+        - supersede-decision
+        - scan-for-decisions
+
+  action:
+    - key: check-work-against-decisions
+      name: Check work against decisions
+      function: check-work
+      actionVerb: GET
+      description: Compares a Jira issue, or a free-text description of planned work,
+        with the team's decision ledger. Returns decisions it contradicts,
+        re-opens (already decided) or relates to.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key such as SHOP-42. Defaults to the issue being viewed.
+        text:
+          title: Planned work
+          type: string
+          required: false
+          description: Free-text description of planned work, used when there is no issue.
+    - key: find-decisions
+      name: Find decisions
+      function: find-decisions-fn
+      actionVerb: GET
+      description: Searches the team's decision ledger by topic and returns matching
+        decisions with who made them, when, and the source link.
+      inputs:
+        query:
+          title: Topic
+          type: string
+          required: true
+          description: What the decision is about, for example "message queue" or
+            "discount policy".
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Limit to decisions from one Jira project.
+        includeSuperseded:
+          title: Include superseded
+          type: boolean
+          required: false
+          description: Also return decisions that are no longer in force.
+    - key: get-decision
+      name: Get decision
+      function: get-decision-fn
+      actionVerb: GET
+      description: Returns one decision from the ledger by ID (for example D-12),
+        including its history and what it superseded.
+      inputs:
+        decisionId:
+          title: Decision ID
+          type: string
+          required: true
+          description: Decision ID such as D-12.
+    - key: get-issue-discussion
+      name: Get issue discussion
+      function: get-issue-discussion-fn
+      actionVerb: GET
+      description: Returns a Jira issue's summary, description and comments (with
+        authors, dates and links) so decisions can be identified.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key. Defaults to the issue being viewed.
+    - key: record-decision
+      name: Record decision
+      function: record-decision-fn
+      actionVerb: CREATE
+      description: Adds a decision to the team's decision ledger. Skips it if the same
+        decision is already recorded.
+      inputs:
+        statement:
+          title: Decision
+          type: string
+          required: true
+          description: The decision as one or two sentences, for example "We will use SQS
+            instead of Kafka for order events."
+        title:
+          title: Short title
+          type: string
+          required: false
+          description: A short title for the decision.
+        rationale:
+          title: Rationale
+          type: string
+          required: false
+          description: Why the decision was made.
+        rejectedAlternatives:
+          title: Ruled-out options
+          type: string
+          required: false
+          description: Comma-separated options the team explicitly rejected, for example
+            "Kafka, RabbitMQ".
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue where it was decided. Defaults to the issue being
+            viewed.
+        sourceUrl:
+          title: Source link
+          type: string
+          required: false
+          description: Link to the comment or page where the decision was made.
+        decidedBy:
+          title: Decided by
+          type: string
+          required: false
+          description: Person or group who made the decision.
+        decidedOn:
+          title: Decided on
+          type: string
+          required: false
+          description: Date of the decision (YYYY-MM-DD).
+        tags:
+          title: Tags
+          type: string
+          required: false
+          description: Comma-separated tags such as "architecture, api".
+    - key: supersede-decision
+      name: Supersede decision
+      function: supersede-decision-fn
+      actionVerb: UPDATE
+      description: Marks a decision as no longer in force, optionally pointing to the
+        decision that replaces it.
+      inputs:
+        decisionId:
+          title: Decision ID
+          type: string
+          required: true
+          description: ID of the decision that no longer holds, such as D-3.
+        supersededBy:
+          title: Replaced by
+          type: string
+          required: false
+          description: ID of the decision that replaces it.
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why it no longer holds.
+    - key: scan-for-decisions
+      name: Scan for decisions
+      function: scan-for-decisions-fn
+      actionVerb: CREATE
+      description: Automatically extracts decisions from a Jira issue's description
+        and comments, or from Confluence decision logs, ADRs and meeting notes,
+        and records the new ones.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue to scan. Defaults to the issue being viewed.
+        confluenceSpaceKey:
+          title: Confluence space key
+          type: string
+          required: false
+          description: Scan Confluence pages in this space instead of a Jira issue.
+
+  rovo:mcp:
+    - key: decision-radar-mcp
+      name: Decision Radar
+      tools:
+        - check-work-against-decisions
+        - find-decisions
+        - get-decision
+        - get-issue-discussion
+        - record-decision
+
+  jira:issuePanel:
+    - key: decision-radar-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Decision Radar
+      icon: resource:icons;radar.svg
+
+  jira:globalPage:
+    - key: decision-ledger
+      resource: ledger
+      resolver:
+        function: resolver
+      render: native
+      title: Decision Ledger
+      icon: resource:icons;radar.svg
+
+  trigger:
+    - key: capture-decisions-from-comments
+      function: on-comment
+      events:
+        - avi:jira:commented:issue
+    - key: warn-on-new-issues
+      function: on-issue-created
+      events:
+        - avi:jira:created:issue
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: check-work
+      handler: index.checkWork
+    - key: find-decisions-fn
+      handler: index.findDecisions
+    - key: get-decision-fn
+      handler: index.getDecision
+    - key: get-issue-discussion-fn
+      handler: index.getIssueDiscussion
+    - key: record-decision-fn
+      handler: index.recordDecision
+    - key: supersede-decision-fn
+      handler: index.supersedeDecision
+    - key: scan-for-decisions-fn
+      handler: index.scanForDecisions
+    - key: on-comment
+      handler: index.onComment
+    - key: on-issue-created
+      handler: index.onIssueCreated
+
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: ledger
+    path: src/frontend/ledger.jsx
+  - key: icons
+    path: static/icons
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - read:confluence-content.all
+    - search:confluence
+    - read:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+
+app:
+  id: ari:cloud:ecosystem::app/7895febd-22ff-4901-bee9-64017b32c061
+  runtime:
+    name: nodejs24.x
+    architecture: arm64
+  rovo:
+    tag: decide
+    description: Flags work that contradicts or re-opens a team decision, and keeps
+      the decision ledger.
+    keywords:
+      - decisions
+      - adr
+      - alignment
+      - governance
