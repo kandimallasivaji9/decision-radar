@@ -9,7 +9,7 @@
 **Links**
 - Install link: see SUBMISSION.md
 - Code: https://github.com/kandimallasivaji9/decision-radar
-- Video: (YouTube link, public)
+- Video: https://youtu.be/4yPokgucQ_8
 
 ---
 
